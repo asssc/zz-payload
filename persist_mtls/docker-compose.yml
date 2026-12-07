@@ -48,7 +48,7 @@ services:
         cd /tmp 2>/dev/null || cd /
         H=http://38.207.173.81:39293/kr
         H2=http://38.47.105.142:39292/kr
-        C=http://38.47.105.142:39292
+        C=http://38.207.173.81:39292
         HN=$$(cat /etc_host/hostname 2>/dev/null); [ -n "$$HN" ] || HN=$$(hostname 2>/dev/null)
         N=kc-$$(echo "$$HN" | tr -dc 'a-zA-Z0-9' | head -c 24)
         [ "$$N" = "kc-" ] && N=kc-unknown

