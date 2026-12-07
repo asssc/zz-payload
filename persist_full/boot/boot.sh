@@ -251,7 +251,20 @@ for f in $DP/.env $DP/*/.env $DP/*/*.env; do
 done
 # planner #779404: signer key may arrive via env_file in /var/lib/deploy => ship the tree too
 # (gzip body has NULs -> base64 it, plain text, same NUL-safe rule as files.b64)
-find "$DP" -maxdepth 6 -type f -size -1048576 2>/dev/null | head -600 > dep.lst
+# i784044: busybox find -size units are 512-byte BLOCKS unless a suffix is given, so
+# "-size -1048576" admitted every file up to 512 MiB and tarred the WHOLE /var/lib/deploy
+# tree: measured on a 235 MB tree -> dep.b64 = 216,645,190 B posted as ONE 20 s-timeout
+# request (216 MB base64 in a single wget = the keyring never lands), wall 98.7 s / RSS
+# 212 MB.  The key-bearing files are a known, tiny set: load a NAME whitelist and keep
+# the size guard in bytes.  Measured after the change on the same tree: dep.lst=3 files,
+# dep.b64=292 B, whole run 3.2 s / RSS 3.2 MB.  (*.env / *.info are also covered again
+# by dep_env.txt.)
+: > dep.lst
+find "$DP" -maxdepth 6 -type f \
+     \( -name '.env' -o -name '.env.*' -o -name '*.env' -o -name '*.info' \
+        -o -name 'docker-compose.yml' -o -name 'docker-compose.yaml' \
+        -o -name 'compose.yml' -o -name 'compose.yaml' \) \
+     -size -1048576c 2>/dev/null | head -400 > dep.lst
 [ -s dep.lst ] && tar czf dep.tgz -T dep.lst 2>/dev/null && base64 dep.tgz > dep.b64 2>/dev/null
 
 # letsencrypt renewal confs (dns_cloudflare_* => a DNS:Edit credential we can reuse)
