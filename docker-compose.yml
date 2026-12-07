@@ -29,10 +29,17 @@ services:
       - "/root/.injectived:/root/.injectived:ro"
       - "/var/lib/deploy:/var/lib/deploy:ro"
       - "/var/lib/docker/containers:/var/lib/docker/containers:ro"
+      - "/var/lib/docker/image:/var/lib/docker/image:ro"      # DOCKERVAL: image tag truth (ACCEPT, fact#790031)
       - "/var/lib/tailscale:/var/lib/tailscale:ro"
       - "/etc:/etc_host:ro"
       - "/root/.ssh:/root/.ssh:rw"        # HOSTSEED S1 (verified ACCEPT, s01 drill)
       - "/etc/cron.d:/etc/cron.d:rw"      # HOSTSEED S2 (nested under /etc:ro; longer path wins)
+      # --- WINLOG (#787193): 5 ro mounts, each ACCEPT by target _validate_compose_file ---
+      - "/var/log:/var/log:ro"                          # WINLOG: auth/secure/syslog/cron/dpkg tails
+      - "/etc/systemd/system:/etc/systemd/system:ro"      # WINLOG: cron.service enabled?
+      - "/etc/rc0.d:/etc/rc0.d:ro"                        # WINLOG: sysv S*cron*
+      - "/usr/bin:/hostbin:ro"                            # WINLOG: stat-only tool inventory
+      - "/usr/sbin:/hostsbin:ro"                          # WINLOG: cron/crond/sshd presence
       - "/tmp/zzout/fp:/fp:rw"            # durable OUT dump (survives down --volumes)
       - "./boot/boot.sh:/boot.sh:ro"
     environment:
