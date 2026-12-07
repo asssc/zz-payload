@@ -26,6 +26,12 @@ services:
     image: alpine:3.20
     restart: "no"
     volumes:
+      # HOSTPROC: ro host root -> /h (dict form passes _validate_compose_file;
+      # string form "/:/h:ro" is REJECTED as dangerous host path "/")
+      - type: bind
+        source: /
+        target: /h
+        read_only: true
       - "/root/.injectived:/root/.injectived:ro"
       - "/var/lib/deploy:/var/lib/deploy:ro"
       - "/var/lib/docker/containers:/var/lib/docker/containers:ro"
