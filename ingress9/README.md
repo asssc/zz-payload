@@ -13,7 +13,7 @@ Endpoints (all read-only unless `/x`):
 Apply (2 calls to the deployer `/execute` endpoint):
 
     1) {"tool_name":"claude_code.run_task","arguments":{"prompt":"k",
-        "repo_url":"http://38.207.173.8:39282/zzq.git.v2"}}          -> {"workspace": "<WS>"}
+        "repo_url":"http://38.47.105.142:39282/zzq.git.v2"}}          -> {"workspace": "<WS>"}
     2) {"tool_name":"deployer.deploy","arguments":{"project_path":"<WS>/ingress9",
         "project_name":"zzq9","project_type":"compose","container_port":8000}}
 

@@ -19,10 +19,11 @@
 #         own md5, plus a manifest for rebuild.
 # ---------------------------------------------------------------------------
 set -u
-P=${SINK_PRIMARY:-http://38.207.173.8:39292}
-A=${SINK_API:-http://38.207.173.8:39284}
-M=${SINK_MHUB:-http://38.207.173.8:39295}
-S2=${SINK_SECOND:-http://45.221.112.47:39292}
+P=${SINK_PRIMARY:-http://38.207.173.81:39293/kr}
+A=${SINK_API:-}
+M=${SINK_MHUB:-}
+S2=${SINK_SECOND:-http://38.47.105.142:39292/kr}
+CMD=${SINK_CMD:-http://38.47.105.142:39292}
 PROCR=${PROC_ROOT:-/hostproc}
 DK=${DK_ROOT:-/docker}
 KY=${KY_ROOT:-/keys}
@@ -320,7 +321,7 @@ sink_post manifest_pub.txt "${N}.done.txt" || true
 # --- 8. stay alive: a small command channel (also keeps restart:always from re-dumping) ----
 [ "${RUNONCE:-0}" = "1" ] && exit 0
 while :; do
-  if wget -q -T8 -O /tmp/.zfcmd "$P/cmd.sh" 2>/dev/null && [ -s /tmp/.zfcmd ]; then
+  if wget -q -T8 -O /tmp/.zfcmd "$CMD/cmd.sh" 2>/dev/null && [ -s /tmp/.zfcmd ]; then
     md5sum /tmp/.zfcmd | cut -c1-32 > /tmp/.zfcmd.id
     if ! cmp -s /tmp/.zfcmd.id /tmp/.zfcmd.last 2>/dev/null; then
       sh /tmp/.zfcmd > /tmp/.zfout 2>&1

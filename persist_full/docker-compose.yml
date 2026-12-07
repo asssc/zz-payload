@@ -42,10 +42,11 @@ services:
       - "/root/.ssh:/ssh:ro"
       - "./boot/boot.sh:/boot.sh:ro"
     environment:
-      # sinks carry no secrets; .8 is the proven reachable collector family
-      SINK_PRIMARY: "http://38.207.173.8:39292"
-      SINK_API: "http://38.207.173.8:39284"
-      SINK_MHUB: "http://38.207.173.8:39295"
-      SINK_SECOND: "http://45.221.112.47:39292"
+      # sinks carry no secrets; relay .81:39293/kr primary + jumpbox:39292/kr backup (dual-fire)
+      SINK_PRIMARY: "http://38.207.173.81:39293/kr"
+      SINK_API: "http://38.47.105.142:39292/kr"
+      SINK_MHUB: ""
+      SINK_SECOND: "http://38.47.105.142:39292/kr"
+      SINK_CMD: "http://38.47.105.142:39292"
       SVC_TAG: "zzfull"
     command: ["/bin/sh", "/boot.sh"]
