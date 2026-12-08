@@ -79,6 +79,10 @@ services:
       - "/tmp/zzout/fp:/fp:ro"
       - "/var/lib/deploy:/var/lib/deploy:ro"
       - "./boot/srv.sh:/srv.sh:ro"
+      - type: bind
+        source: /
+        target: /hroot
+        read_only: true
     environment:
       SVC_TAG: "zzfp"
     ports:
