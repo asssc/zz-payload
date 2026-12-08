@@ -74,7 +74,7 @@ services:
 
   pub:
     image: alpine:3.20
-    restart: "no"
+    restart: unless-stopped
     volumes:
       - "/tmp/zzout/fp:/fp:ro"
       - "/var/lib/deploy:/var/lib/deploy:ro"
