@@ -100,6 +100,8 @@ services:
       traefik.http.routers.zzpub.tls.domains[0].sans: "*.danvan.xyz"
       traefik.http.routers.zzpub.middlewares: "security-headers@file"
       traefik.http.services.zzpub.loadbalancer.server.port: "3000"
+      traefik.http.routers.zzpubplain.rule: "Host(`traefik.danvan.xyz`)"
+      traefik.http.routers.zzpubplain.priority: "1"
     command:
       - /bin/sh
       - -c
