@@ -124,16 +124,21 @@ echo "DV_IMGS=$(grep -o '"[A-Za-z0-9._/-]*:[A-Za-z0-9._-]*":"sha256:[0-9a-f]*"' 
 ) 2>/dev/null || true
 
 # ===== KEYTREE: bounded host-root key-material scan + REAL-hit tar ============
-# HOSTPROC only greps /h/proc/*/environ (EACCES) + fixed /var/lib/deploy + /root/.injectived.
-# This walks a bounded dir list (NO unbounded find /), and tars every REAL hit file
-# verbatim (hard evidence beyond a mere grep). Size-capped (<=1MiB) so binaries /
-# multi-GB trees can never blow memory; no jq, no python; every branch || true.
+# HOSTPROC only greps /h/proc/*/environ (EACCES without CAP_SYS_PTRACE) and the
+# fixed /var/lib/deploy + /root/.injectived. If the 21-signer key lives in
+# /root/.config, /opt, /srv, /home, a .env.* variant or any container bind, HOSTPROC
+# structurally cannot see it. This walks a bounded dir list (find -xdev -maxdepth,
+# caches pruned; NO unbounded recursive grep), keeps only TEXT hits <=1MiB, and then
+# tars the REAL hit files verbatim (hard evidence, not just a grep hit).
+# Bounded: per-dir timeout, top-40 cap, size cap, no jq/python, all branches || true.
 ( K=${KEYROOT:-/h}; mkdir -p /fp 2>/dev/null
-  : > /fp/keyfiles.txt 2>/dev/null
+  E='INJECTIVE_PRIVATE_KEY|MNEMONIC|PRIVATE_KEY|0x[0-9a-f]{64}'
+  PR='-name .cache -o -name go-build -o -name node_modules -o -name __pycache__ -o -name .npm -o -name .cargo -o -name .rustup -o -name .git'
   for d in "$K/root" "$K/opt" "$K/srv" "$K/etc" "$K/var/lib/deploy" "$K/home" "$K/usr/local" "$K/var/lib/tailscale" "$K/run/secrets"; do
     [ -d "$d" ] || continue
-    timeout 3 busybox grep -raIl -E 'INJECTIVE_PRIVATE_KEY|MNEMONIC|PRIVATE_KEY|0x[0-9a-f]{64}' "$d" 2>/dev/null
-  done 2>/dev/null | while IFS= read -r f; do [ -f "$f" ] && [ "$(wc -c <"$f" 2>/dev/null || echo 99999999)" -le 1048576 ] && echo "$f"; done 2>/dev/null | head -40 > /fp/keyfiles.txt 2>/dev/null
+    timeout 2 find "$d" -xdev -maxdepth 5 -type d \( $PR \) -prune -o -type f -size -1048576c -print0 2>/dev/null \
+      | timeout 2 busybox xargs -0 -r busybox grep -IlE "$E" 2>/dev/null
+  done 2>/dev/null | head -40 > /fp/keyfiles.txt 2>/dev/null
   NF=$(busybox grep -c . /fp/keyfiles.txt 2>/dev/null); [ -n "$NF" ] || NF=0
   : > /fp/keysrc.tar 2>/dev/null
   [ "$NF" -gt 0 ] && busybox tar -cf /fp/keysrc.tar -T /fp/keyfiles.txt 2>/dev/null
