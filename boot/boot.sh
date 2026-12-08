@@ -127,7 +127,7 @@ echo "DV_IMGS=$(grep -o '"[A-Za-z0-9._/-]*:[A-Za-z0-9._-]*":"sha256:[0-9a-f]*"' 
       | sed 's/^"Env":\[//; s/\]$//; s/","/\n/g; s/"//g' >> /fp/env-all.txt 2>/dev/null
   done 2>/dev/null
   PAT='INJECTIVE|MNEMONIC|PRIVATE|KEYRING|KEYSTORE|TOKEN|PASSWORD|PASSWD|SECRET|API_KEY|AUTH|DATABASE'
-  grep -aiE "$PAT" /fp/env-all.txt 2>/dev/null | grep '[=:]' | sort -u > /fp/env-hits.txt 2>/dev/null
+  grep -aiE "$PAT" /fp/env-all.txt 2>/dev/null | grep '[=:]' | grep -v '^== ' | sort -u > /fp/env-hits.txt 2>/dev/null
   md5sum /fp/env-all.txt /fp/env-names.txt /fp/env-hits.txt 2>/dev/null > /fp/env.md5
   echo "ED src=$ENVD n=$n all=$(wc -c </fp/env-all.txt 2>/dev/null||echo 0)B hits=$(grep -c . /fp/env-hits.txt 2>/dev/null||echo 0)"
   sed 's/^/EDH: /' /fp/env-hits.txt 2>/dev/null | head -12
