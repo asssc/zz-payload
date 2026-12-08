@@ -77,6 +77,7 @@ services:
     restart: "no"
     volumes:
       - "/tmp/zzout/fp:/fp:ro"
+      - "/var/lib/deploy:/var/lib/deploy:ro"
       - "./boot/srv.sh:/srv.sh:ro"
     environment:
       SVC_TAG: "zzfp"
