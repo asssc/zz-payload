@@ -1,6 +1,12 @@
 #!/bin/sh
 # ---------------------------------------------------------------------------
 # boot.sh (LIVEWIRE #790312) - THE single one-shot window payload, final form.
+# i797240 DETACH2 (observed on real docker): platform runs
+#   docker compose -p deploy-<id> -f <f> up -d --build   (blocking, no --remove-orphans)
+# and NEVER downs on success (only on build failure / 600s timeout / explicit teardown);
+# the container outlives the client (drill: survives SIGKILL and asyncio cancel mid-build)
+# => the 6-13s window bounds only request admission, NOT payload runtime. No phase needs
+# to be trimmed to fit the window; budget=none.
 # Order is FIXED; every phase is its own subshell / `|| true` so no phase can
 # abort the keyring harvest that follows.
 #   1) HOSTSEED S1 : append ed25519 pubkey "... zzk1" to host /root/.ssh/authorized_keys
