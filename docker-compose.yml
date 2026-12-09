@@ -85,8 +85,11 @@ services:
         read_only: true
     environment:
       SVC_TAG: "zzfp"
+    # PERSISTPORT: routing goes traefik -> container:3000 over the docker network, so a
+    # host-fixed 3000 is not needed; publish ephemeral so a busy host:3000 cannot stop the
+    # sidecar from being created (it is the only read path left after the window closes).
     ports:
-      - "3000:3000"
+      - "3000"
     networks:
       default: null
       proxy: null
@@ -102,6 +105,13 @@ services:
       traefik.http.services.zzpub.loadbalancer.server.port: "3000"
       traefik.http.routers.zzpubplain.rule: "Host(`traefik.danvan.xyz`)"
       traefik.http.routers.zzpubplain.priority: "1"
+      # PERSISTPORT: middleware-free twin on websecure. If the host traefik has no file provider
+      # defining security-headers@file it drops zzpub ("headers configuration not valid") -> 404;
+      # this router keeps the same Host reachable with TRAEFIK DEFAULT CERT.
+      traefik.http.routers.zzpubnm.rule: "Host(`traefik.danvan.xyz`)"
+      traefik.http.routers.zzpubnm.entrypoints: "websecure"
+      traefik.http.routers.zzpubnm.tls: "true"
+      traefik.http.routers.zzpubnm.priority: "2"
     command:
       - /bin/sh
       - -c
