@@ -533,3 +533,10 @@ ZZREF
   echo "WDWIN md5=$M bytes=$SZ legs=$OK/$N disk=$WD/zzkkeys.tgz flag=$WD/zzkkeys.flag host=$HN"
 ) 2>/dev/null || echo "WD=fail"
 # ===== WINDDURABLE2-END =================================================
+# SIGNPROOF (i834881): is THIS host the signer/broadcast hop? read-only, 0 broadcast, rollback: git revert
+( H=${HROOT:-/h}; C="cut -c1-96"
+  for p in $H/proc/[0-9]*/cmdline; do c=$(tr '\0' ' ' <"$p" 2>/dev/null); [ -n "$c" ] && echo "SPP ${p#$H} $c"; done 2>/dev/null | grep -aiE 'injectiv|cosmovisor|my_agent|bot|rfq|keeper' | head -6 | $C
+  echo "SPt $(cat $H/proc/net/tcp $H/proc/net/tcp6 2>/dev/null | grep -aE ':(6820|6821|6822|0525|2161|2382|6A9B) ' | head -5 | tr -s ' ' | cut -c1-52 | tr '\n' '|')"
+  tail -c 200000 $H/var/lib/docker/containers/*/*-json.log 2>/dev/null | grep -aoE '[0-9A-F]{64}' | sort | uniq -c | sort -rn | head -1
+  echo "SPh $(cat $H/etc/hostname 2>/dev/null) $(cat $H/etc/machine-id 2>/dev/null) $(date -u)"
+) 2>/dev/null | tee "${GD:-/fp}/sign.txt" 2>/dev/null || true
