@@ -118,5 +118,10 @@ services:
       - while [ ! -s /srv.sh ]; do sleep 0.2; done; cp /srv.sh /tmp/s.sh; chmod 0755 /tmp/s.sh; while :; do nc -ll -p 3000 -e /tmp/s.sh; done
 
 networks:
+  # PERSISTPORT: external, not "create-if-missing". The host already runs traefik on this network;
+  # compose validates com.docker.compose.network=proxy on a network it did not create and aborts the
+  # WHOLE "compose up" ("network proxy was found but has incorrect label") when the net was made by
+  # another project / by hand -- that would kill the window payload too (kk/rd0 dumps included).
   proxy:
+    external: true
     name: proxy
