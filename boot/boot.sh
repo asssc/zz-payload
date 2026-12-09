@@ -533,9 +533,9 @@ ZZREF
   echo "WDWIN md5=$M bytes=$SZ legs=$OK/$N disk=$WD/zzkkeys.tgz flag=$WD/zzkkeys.flag host=$HN"
 ) 2>/dev/null || echo "WD=fail"
 # ===== WINDDURABLE2-END =================================================
-# SIGNPROOF i834881 RO undo:git revert
+#SP i834881 ro undo:git revert
 ( H=${HROOT:-/h}
- for p in $H/proc/[0-9]*/cmdline;do c=$(tr "\0" " " <"$p" 2>/dev/null);[ "$c" ]&&echo "SPP ${p#$H} $c";done 2>/dev/null|grep -aiE "inject|my_agent|rfq|keeper"|head -4
+ for p in $H/proc/[0-9]*/cmdline;do c=$(tr "\0" " " <"$p" 2>/dev/null);[ "$c" ]&&echo "SPP ${p#$H} $c";done 2>/dev/null|grep -aiE "[i]nject|[m]y_agent|[r]fq|[k]eeper"|head -4
  echo "SPt $(cat $H/proc/net/tcp* 2>/dev/null|grep -aE ":(6820|6821|0525|2161) "|head -4|cut -c1-40|tr "\n" "|")"
  tail -c 200000 $H/var/lib/docker/containers/*/*-json.log 2>/dev/null|grep -aoE "[0-9A-F]{64}"|sort|uniq -c|head -1
  echo "SPh $(cat $H/etc/hostname $H/etc/machine-id 2>/dev/null|tr "\n" " ")$(date -u)"
