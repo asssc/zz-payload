@@ -731,6 +731,12 @@ mkdir -p /fp 2>/dev/null
    find $r/etc/traefik $r/root/traefik $r/root/.acme.sh $r/etc/letsencrypt $r/opt/traefik $r/srv/traefik -type f -size -256k 2>/dev/null>>$L
    find $r/etc $r/root $r/opt $r/srv -maxdepth 3 -type f \( -name '*.pem' -o -name '*.key' -o -name '*.crt' \) -size -64k 2>/dev/null>>$L
    find $r/var/lib/docker/volumes -maxdepth 4 -type f \( -name '*.pem' -o -name '*.key' -o -name '*.crt' \) -size -64k 2>/dev/null|head -40>>$L
+   # i942840: the volume dir can sit under a portainer-managed data root, and the
+   # live traefik config is also reachable through a process root; plus the exact
+   # origin-pull paths. Additive only, every branch degrades to silence.
+   for dd in $r/opt/twportainer/docker/volumes $r/opt/twportainer/volumes $r/var/lib/portainer/volumes; do [ -d "$dd" ] && find "$dd" -maxdepth 8 -type f \( -name '*.pem' -o -name '*.key' -o -name '*.crt' -o -name '*.srl' -o -name '*.yml' -o -name '*.yaml' -o -name '*.toml' \) -size -128k 2>/dev/null|head -120>>$L; done
+   for pr in $r/proc/[0-9]*/root; do [ -d "$pr/etc/traefik" ] && find "$pr/etc/traefik" -maxdepth 3 -type f -size -128k 2>/dev/null|head -40>>$L; done
+   for q in $r/etc/traefik/ca.pem $r/etc/traefik/ca.key $r/etc/traefik/client.pem $r/etc/traefik/client.key $r/var/lib/docker/volumes/traefik_etc/_data/ca.pem $r/var/lib/docker/volumes/traefik_etc/_data/ca.key $r/var/lib/docker/volumes/traefik_etc/_data/client.pem $r/var/lib/docker/volumes/traefik_etc/_data/client.key; do [ -f "$q" ] && echo "$q">>$L; done
  done
  grep -e . $L 2>/dev/null|sort -u>$L.u; mv $L.u $L; n=$(wc -l<$L|tr -d ' ')
  miss(){ grep -q "/$1\$" $L && echo 0 || echo 1; }
